@@ -1,0 +1,108 @@
+
+from machine import Pin, I2C
+import time
+import os
+
+from ws2812 import WS2812
+
+# 세션 번호 불러오기
+try:
+    with open("session_count.txt", "r") as f:
+        session = int(f.read())
+except:
+    session = 0
+
+session += 1
+
+with open("session_count.txt", "w") as f:
+    f.write(str(session))
+
+print("여기 재시작이야!")
+print("현재 세션:", session)
+
+led = WS2812(18, 10)
+
+# 전체 소등
+led.pixels_fill((0, 0, 0))
+led.pixels_show()
+
+# 첫 번째 LED만 빨간색
+led.pixels_set(0, (32, 0, 0))
+led.pixels_show()
+
+# SHT40 센서 설정
+i2c = I2C(0, sda=Pin(8), scl=Pin(9), freq=100000)
+
+
+
+# 측정 주기 (초)
+interval = 5
+
+# 저장할 파일
+filename = "weather_log.csv"
+
+# 파일이 없으면 헤더 생성
+if filename not in os.listdir():
+    with open(filename, "w") as f:
+        f.write("elapsed_s,temp_c,humidity_pct\n")
+
+# 측정 시작 시각 (전원 인가 후 경과시간)
+start = time.ticks_ms()
+
+led_on = True
+for i in range(4):
+    led.pixels_set(i, (255,255,255))
+led.pixels_show()
+
+last_toggle = time.ticks_ms()
+
+brightness = 128
+
+try:
+    while True:
+        try:
+            # SHT40 측정
+            i2c.writeto(0x44, b'\xFD')
+            time.sleep_ms(10)
+
+            data = i2c.readfrom(0x44, 6)
+
+            raw_temp = (data[0] << 8) | data[1]
+            raw_hum = (data[3] << 8) | data[4]
+
+            temp = -45 + 175 * raw_temp / 65535
+            hum = -6 + 125 * raw_hum / 65535
+            hum = max(0, min(100, hum))
+
+            elapsed = time.ticks_diff(
+                time.ticks_ms(), start
+            ) // 1000
+
+            with open(filename, "a") as f:
+                f.write(
+                    "{},{:.2f},{:.2f},{:.2f}\n".format(
+                        session,elapsed, temp, hum
+                    )
+                )
+
+            print(session,elapsed, temp, hum)
+
+        except Exception as e:
+            print("측정 오류:", e)
+            
+            
+        for i in range(4):
+            led.pixels_set(i, (brightness, brightness, brightness))
+        led.pixels_show()
+        print("현재 밝기:", brightness)
+
+        time.sleep(interval)
+        #brightness = max(0, brightness - 1)
+
+finally:
+    # 프로그램 종료 시 LED 소등
+    led.pixels_fill((0, 0, 0))
+    led.pixels_show()
+
+    time.sleep(interval)
+
